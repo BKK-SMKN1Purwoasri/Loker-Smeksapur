@@ -1,0 +1,90 @@
+name: Build Smart BKK Windows EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      webapp_url:
+        description: "URL Web App Google Apps Script (/exec)"
+        required: true
+        default: "https://script.google.com/macros/s/GANTI_DEPLOYMENT_ID/exec"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Create Electron wrapper
+        run: |
+          mkdir win-wrapper
+          cd win-wrapper
+
+          @'
+          {
+            "name": "smart-bkk-smeksapur",
+            "productName": "Smart BKK SMKN 1 Purwoasri",
+            "version": "1.0.0",
+            "main": "main.js",
+            "scripts": {
+              "dist": "electron-builder --win nsis"
+            },
+            "build": {
+              "appId": "id.sch.smkn1purwoasri.smartbkk",
+              "win": {
+                "target": ["nsis"]
+              }
+            },
+            "devDependencies": {
+              "electron": "^33.0.0",
+              "electron-builder": "^25.1.8"
+            }
+          }
+          '@ | Out-File -Encoding utf8 package.json
+
+          @'
+          const { app, BrowserWindow, shell } = require("electron");
+          const TARGET_URL = "${{ inputs.webapp_url }}";
+
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1280,
+              height: 840,
+              title: "Smart BKK SMKN 1 Purwoasri",
+              autoHideMenuBar: true,
+              webPreferences: {
+                contextIsolation: true,
+                nodeIntegration: false
+              }
+            });
+
+            win.loadURL(TARGET_URL);
+
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (url.startsWith("http")) {
+                shell.openExternal(url);
+                return { action: "deny" };
+              }
+              return { action: "allow" };
+            });
+          }
+
+          app.whenReady().then(createWindow);
+          app.on("window-all-closed", () => {
+            if (process.platform !== "darwin") app.quit();
+          });
+          '@ | Out-File -Encoding utf8 main.js
+
+          npm install
+          npm run dist
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Smart-BKK-Windows-Installer
+          path: win-wrapper/dist/*.exe
